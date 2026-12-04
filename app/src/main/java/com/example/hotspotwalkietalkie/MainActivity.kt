@@ -10,37 +10,22 @@ import android.os.IBinder
 import android.text.InputType
 import android.util.Log
 import android.view.ViewGroup
-import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import java.util.UUID
 
-data class GroupInfo(
-    val name: String,
-    val locked: Boolean,
-    val ownerId: String? = null,
-    val fromBluetooth: Boolean = false,
-    val fromWifi: Boolean = false
-)
-
 class MainActivity : AppCompatActivity() {
 
     private lateinit var tvNetworkInfo: TextView
-    private lateinit var btnScanGroups: Button
-    private lateinit var btnCreateGroup: Button
-    private lateinit var btnLoadOldMessages: Button
-    private lateinit var lvMessages: ListView
+    private var btnScanGroups: Button? = null
+    private var btnCreateGroup: Button? = null
 
-    private val messageList = mutableListOf<String>()
     private val oldMsgList = mutableListOf<String>()
-    private lateinit var messageAdapter: ArrayAdapter<String>
 
-    // আপনার সার্ভিসের রেফারেন্স (ServiceConnection থেকে সেট হবে)
     private var walkieService: WalkieTalkieService? = null
     private var isBound = false
 
@@ -64,7 +49,6 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         bindViews()
-        setupMessageList()
         setupListeners()
         refreshCurrentGroupDisplay(nodeCount = 0)
     }
@@ -87,37 +71,24 @@ class MainActivity : AppCompatActivity() {
         tvNetworkInfo = findViewById(R.id.tvNetworkInfo)
         btnScanGroups = findViewById(R.id.btnScanGroups)
         btnCreateGroup = findViewById(R.id.btnCreateGroup)
-        btnLoadOldMessages = findViewById(R.id.btnLoadOldMessages)
-        lvMessages = findViewById(R.id.lvMessages)
-    }
-
-    private fun setupMessageList() {
-        messageAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, messageList)
-        lvMessages.adapter = messageAdapter
     }
 
     private fun setupListeners() {
-        // বর্তমান গ্রুপের লেখায় ক্লিক করলে মেনু খুলবে
         tvNetworkInfo.isClickable = true
         tvNetworkInfo.isFocusable = true
         tvNetworkInfo.setOnClickListener {
             showCurrentGroupMenu()
         }
 
-        btnScanGroups.setOnClickListener {
+        btnScanGroups?.setOnClickListener {
             showScanGroupsDialog()
         }
 
-        btnCreateGroup.setOnClickListener {
+        btnCreateGroup?.setOnClickListener {
             openCreateGroupDialog()
-        }
-
-        btnLoadOldMessages.setOnClickListener {
-            loadOldMessages()
         }
     }
 
-    // প্রতিটি ফোনের জন্য ইউনিক Owner ID
     private fun myPhoneId(): String {
         val prefs = getSharedPreferences("walkie_sp", Context.MODE_PRIVATE)
         return prefs.getString("phone_id", null) ?: run {
@@ -127,7 +98,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // স্ক্রিনে বর্তমান গ্রুপ ও নোড সংখ্যা দেখানো
     private fun refreshCurrentGroupDisplay(nodeCount: Int = 0) {
         val groupName = getCurrentGroupName()
         val isLocked = isCurrentGroupLocked()
@@ -151,7 +121,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // গ্রুপের লেখায় ক্লিক করলে অপশন মেনু
     private fun showCurrentGroupMenu() {
         val options = arrayOf(
             "নতুন গ্রুপ তৈরি করুন",
@@ -171,46 +140,22 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    // Bluetooth ও Wi-Fi থেকে পাওয়া গ্রুপ একসাথে মিশিয়ে ডুপ্লিকেট বাদ দেওয়া
     private fun mixGroups(btList: List<GroupInfo>, wifiList: List<GroupInfo>): List<GroupInfo> {
         val map = LinkedHashMap<String, GroupInfo>()
         for (item in btList + wifiList) {
-            val existing = map[item.name]
-            map[item.name] = if (existing == null) {
-                item
-            } else {
-                existing.copy(
-                    locked = existing.locked || item.locked,
-                    ownerId = existing.ownerId ?: item.ownerId,
-                    fromBluetooth = existing.fromBluetooth || item.fromBluetooth,
-                    fromWifi = existing.fromWifi || item.fromWifi
-                )
-            }
+            map[item.name] = item
         }
         return map.values.toList()
     }
 
-    // স্ক্যান লিস্ট ডায়ালগ (ক্লিক করলে শুধু পাসওয়ার্ড চাইবে বা Open হলে সরাসরি ঢুকবে)
     private fun showScanGroupsDialog() {
-        val btGroups = getBluetoothScannedGroups()
-        val wifiGroups = getWifiScannedGroups()
-        val groups = mixGroups(btGroups, wifiGroups)
-
+        val groups = mixGroups(getBluetoothScannedGroups(), getWifiScannedGroups())
         if (groups.isEmpty()) {
             Toast.makeText(this, "আশেপাশে কোনো গ্রুপ পাওয়া যায়নি", Toast.LENGTH_SHORT).show()
             return
         }
 
-        val labels = groups.map { g ->
-            val lockText = if (g.locked) "🔒 Protected" else "🔓 Open"
-            val via = when {
-                g.fromBluetooth && g.fromWifi -> "BT+WiFi"
-                g.fromBluetooth -> "BT"
-                g.fromWifi -> "WiFi"
-                else -> "Local"
-            }
-            "#$g.name ($lockText • $via)"
-        }.toTypedArray()
+        val labels = groups.map { g -> "#${g.name}" }.toTypedArray()
 
         AlertDialog.Builder(this)
             .setTitle("পাওয়া গ্রুপসমূহ")
@@ -223,7 +168,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun getBluetoothScannedGroups(): List<GroupInfo> {
         return try {
-            // আপনার ইঞ্জিন বা BT স্ক্যানার থেকে লিস্ট এলে এখানে ম্যাপ করবেন
             emptyList()
         } catch (_: Throwable) {
             emptyList()
@@ -232,14 +176,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun getWifiScannedGroups(): List<GroupInfo> {
         return try {
-            // আপনার ইঞ্জিন বা Wi-Fi স্ক্যানার থেকে লিস্ট এলে এখানে ম্যাপ করবেন
             emptyList()
         } catch (_: Throwable) {
             emptyList()
         }
     }
 
-    // নতুন গ্রুপ তৈরি করার ডায়ালগ (নাম ও পাসওয়ার্ড)
     private fun openCreateGroupDialog() {
         showGroupDialog(
             title = "নতুন গ্রুপ তৈরি করুন",
@@ -248,12 +190,7 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    // স্ক্যান লিস্টে গ্রুপে ক্লিক করলে (নাম লকড থাকবে, শুধু পাসওয়ার্ড দিলেই হবে)
     private fun onScannedGroupClicked(group: GroupInfo) {
-        if (!group.locked) {
-            joinGroup(group.name, "")
-            return
-        }
         showGroupDialog(
             title = "#${group.name} - পাসওয়ার্ড দিন",
             fixedName = group.name,
@@ -299,64 +236,25 @@ class MainActivity : AppCompatActivity() {
                     return@setPositiveButton
                 }
 
-                if (isCreate) {
-                    createGroup(name, pass)
-                } else {
-                    joinGroup(name, pass)
-                }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun createGroup(name: String, password: String) {
-        try {
-            walkieService?.engine?.createGroup(name, password, myPhoneId())
-        } catch (_: Throwable) {
-            // আপনার ইঞ্জিনের মেথড নাম ভিন্ন হলে এখানে মিলিয়ে নেবেন
-        }
-        refreshCurrentGroupDisplay(nodeCount = 1)
-        Toast.makeText(this, "'#$name' গ্রুপ তৈরি হয়েছে", Toast.LENGTH_SHORT).show()
-    }
-
-    private fun joinGroup(name: String, password: String) {
-        try {
-            walkieService?.engine?.setGroup(name, password)
-        } catch (_: Throwable) {
-            // আপনার ইঞ্জিনের মেথড নাম ভিন্ন হলে এখানে মিলিয়ে নেবেন
-        }
-        refreshCurrentGroupDisplay(nodeCount = 0)
-        Toast.makeText(this, "'#$name' গ্রুপে যুক্ত হচ্ছেন...", Toast.LENGTH_SHORT).show()
-    }
-
-    // প্রাইভেট গ্রুপ ডিলিট (শুধু যে তৈরি করেছে সেই পারবে)
-    private fun deletePrivateGroup(group: GroupInfo) {
-        val myId = myPhoneId()
-        if (!group.locked || group.ownerId != myId) {
-            Toast.makeText(
-                this,
-                "শুধুমাত্র এই প্রাইভেট গ্রুপের নির্মাতাই ডিলিট করতে পারবেন",
-                Toast.LENGTH_SHORT
-            ).show()
-            return
-        }
-
-        AlertDialog.Builder(this)
-            .setTitle("প্রাইভেট গ্রুপ ডিলিট")
-            .setMessage("'#${group.name}' গ্রুপটি ডিলিট করতে চান?")
-            .setPositiveButton("Delete") { _, _ ->
                 try {
-                    walkieService?.engine?.deleteGroup(group.name, myId)
+                    walkieService?.engine?.setGroup(name, pass)
                 } catch (_: Throwable) {
                 }
-                refreshCurrentGroupDisplay(nodeCount = 0)
-                Toast.makeText(this, "'#${group.name}' ডিলিট হয়েছে", Toast.LENGTH_SHORT).show()
+                refreshCurrentGroupDisplay(nodeCount = 1)
+                Toast.makeText(
+                    this,
+                    if (isCreate) "'#$name' গ্রুপ তৈরি হয়েছে" else "'#$name' গ্রুপে যুক্ত হচ্ছেন...",
+                    Toast.LENGTH_SHORT
+                ).show()
             }
             .setNegativeButton("Cancel", null)
             .show()
     }
 
-    // পুরোনো মেসেজ সংরক্ষণ ও লোড করা
+    private fun canDeleteGroup(ownerId: String?): Boolean {
+        return ownerId != null && ownerId == myPhoneId()
+    }
+
     fun saveOldMessage(msg: String) {
         if (msg.isBlank()) return
         if (msg !in oldMsgList) {
@@ -367,48 +265,25 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    fun appendIncomingMessage(msg: String) {
-        saveOldMessage(msg)
-        if (msg !in messageList) {
-            messageList.add(msg)
-            runOnUiThread {
-                messageAdapter.notifyDataSetChanged()
-            }
-        }
-    }
-
     private fun loadOldMessages() {
         val group = getCurrentGroupName()
         if (oldMsgList.isNotEmpty()) {
-            var added = 0
-            for (old in oldMsgList) {
-                if (old !in messageList) {
-                    messageList.add(0, old)
-                    added++
-                }
-            }
-            messageAdapter.notifyDataSetChanged()
-            if (added > 0) {
-                Toast.makeText(this, "$added টি পুরোনো মেসেজ লোড হয়েছে", Toast.LENGTH_SHORT).show()
-                return
-            }
+            Toast.makeText(this, "${oldMsgList.size} টি পুরোনো মেসেজ সংরক্ষিত আছে", Toast.LENGTH_SHORT).show()
+            return
         }
         Toast.makeText(this, "#$group গ্রুপের পুরোনো মেসেজ খোঁজা হচ্ছে...", Toast.LENGTH_SHORT).show()
     }
 
-    // ছবি পাঠানোর নিরাপদ ফাংশন
     fun sendPhotoSafely(bytes: ByteArray, previewPath: String) {
         val engine = walkieService?.engine
         if (engine == null) {
             Log.e("WalkieTalkie", "Service বা engine null আছে")
-            Toast.makeText(this, "নেটওয়ার্ক সার্ভিস চালু নেই", Toast.LENGTH_SHORT).show()
             return
         }
         try {
             engine.sendImageToPeers(bytes, previewPath)
         } catch (e: Exception) {
             Log.e("WalkieTalkie", "ছবি পাঠানো যায়নি: ${e.message}", e)
-            Toast.makeText(this, "ছবি পাঠাতে সমস্যা হয়েছে", Toast.LENGTH_SHORT).show()
         }
     }
 }
