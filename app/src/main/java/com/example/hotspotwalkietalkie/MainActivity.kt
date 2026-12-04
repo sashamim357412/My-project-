@@ -360,8 +360,10 @@ class MainActivity : AppCompatActivity() {
     private fun stopPtt() {
         walkieService?.engine?.stopTransmitting(playBeep = true)
         btnPtt.setBackgroundResource(R.drawable.ptt_button_idle)
-        btnPtt.text = "HOLD TO TALK
-(OR VOL / 2-FINGER)"
+        btnPtt.text = """
+            HOLD TO TALK
+            (OR VOL / 2-FINGER)
+        """.trimIndent()
         tvStatus.text = "● Listening (Mesh Ready)..."
         tvStatus.setTextColor(0xFF10B981.toInt())
     }
